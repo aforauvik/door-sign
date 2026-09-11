@@ -167,45 +167,49 @@ export async function getSessionUser() {
   try {
     const cookieStore = await cookies();
     const accessToken = cookieStore.get("sb-access-token")?.value;
+    const refreshToken = cookieStore.get("sb-refresh-token")?.value;
 
-    if (!accessToken) {
+    if (!accessToken && !refreshToken) {
       return null;
     }
 
     const supabase = await getSupabaseAuthClient();
-    const { data: { user }, error } = await supabase.auth.getUser(accessToken);
 
-    if (error) {
-      // Access token might be expired. Try using refresh token if present.
-      const refreshToken = cookieStore.get("sb-refresh-token")?.value;
-      if (refreshToken) {
-        const { data: refreshData, error: refreshError } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-        if (!refreshError && refreshData?.user) {
-          // Store the refreshed session tokens
-          cookieStore.set("sb-access-token", refreshData.session.access_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
-            path: "/",
-            maxAge: refreshData.session.expires_in,
-          });
-          cookieStore.set("sb-refresh-token", refreshData.session.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: "lax",
-            path: "/",
-            maxAge: 30 * 24 * 60 * 60, // 30 days
-          });
-          return refreshData.user;
-        }
+    if (accessToken) {
+      const { data: { user }, error } = await supabase.auth.getUser(accessToken);
+      if (!error && user) {
+        return user;
       }
-      return null;
     }
 
-    return user;
+    if (refreshToken) {
+      // Access token might be expired or missing (deleted by browser). Try using refresh token.
+      const { data: refreshData, error: refreshError } = await supabase.auth.setSession({
+        access_token: accessToken || "",
+        refresh_token: refreshToken,
+      });
+
+      if (!refreshError && refreshData?.user) {
+        // Store the refreshed session tokens
+        cookieStore.set("sb-access-token", refreshData.session.access_token, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: refreshData.session.expires_in,
+        });
+        cookieStore.set("sb-refresh-token", refreshData.session.refresh_token, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 30 * 24 * 60 * 60, // 30 days
+        });
+        return refreshData.user;
+      }
+    }
+
+    return null;
   } catch (err) {
     console.error("getSessionUser exception:", err);
     return null;

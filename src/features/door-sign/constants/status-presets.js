@@ -28,8 +28,7 @@ export const STATUS_PRESETS = [
 		icon: "Video",
 		color: "red",
 		badgeText: "ON AIR",
-		defaultSubText:
-			"Screen or video recording in progress. Please keep noise to a minimum.",
+		defaultSubText: "In a recording, please do not disturb",
 		glowClass:
 			"shadow-red-500/30 border-red-500/30 bg-red-500/5 animate-pulse-glow",
 		textClass: "text-red-500",
@@ -42,8 +41,7 @@ export const STATUS_PRESETS = [
 		icon: "Mic",
 		color: "purple",
 		badgeText: "LIVE RECORDING",
-		defaultSubText:
-			"Audio recording in progress. Please keep noise to a minimum.",
+		defaultSubText: "In a recording, please do not disturb",
 		glowClass: "shadow-purple-500/35 border-purple-500/30 bg-purple-500/5",
 		textClass: "text-purple-400",
 		bgGradient: "from-purple-950/40 via-zinc-950 to-zinc-950",
