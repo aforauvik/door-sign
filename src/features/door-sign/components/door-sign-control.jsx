@@ -602,7 +602,7 @@ export function DoorSignControl({
 				)}
 
 				{/* Presets Grid */}
-				<section className="space-y-6">
+				<section className={launchModalPreset ? "hidden" : "space-y-6"}>
 					<div className="flex items-center justify-between">
 						<h2
 							className={`text-base font-semibold flex items-center gap-2 ${sectionTitleClass}`}
@@ -846,16 +846,24 @@ export function DoorSignControl({
 			)}
 
 			{launchModalPreset && (
-				<Dialog
-					open={!!launchModalPreset}
-					onOpenChange={(open) => !open && handleCancelPresetDialog()}
-				>
-					<DialogContent className={modalLaunchContentClass}>
-						<DialogHeader className={modalHeaderClass}>
-							<DialogTitle className={modalTitleClass}>
+				<section className="animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-5xl mx-auto w-full mb-8">
+					<div
+						className={`p-6 md:p-8 rounded-2xl border shadow-sm ${isLight ? "bg-white border-zinc-200" : "bg-zinc-900/60 backdrop-blur-md border-zinc-800"}`}
+					>
+						<div className="flex items-center justify-between mb-2">
+							<h2
+								className={`text-xl font-bold flex items-center gap-2 ${sectionTitleClass}`}
+							>
 								Confirm Status Activation
-							</DialogTitle>
-						</DialogHeader>
+							</h2>
+							<Button
+								variant="ghost"
+								size="icon"
+								onClick={handleCancelPresetDialog}
+							>
+								<Icons.X className="h-5 w-5" />
+							</Button>
+						</div>
 
 						<div className="py-4 space-y-6">
 							{/* Display Preview */}
@@ -877,416 +885,436 @@ export function DoorSignControl({
 
 							{/* Time controls (Only shown if status is not 'available') */}
 							{launchModalPreset.id !== "available" && (
-								<div className="space-y-4">
-									{/* Start Time Section */}
-									<div className="space-y-3">
-										<div className="flex flex-col gap-1">
-											<label className={modalLabelClass}>
-												Status Start Time
-											</label>
-											<p className={modalSubLabelClass}>
-												Indicate when you expect this status to begin (or leave
-												as Now)
-											</p>
-										</div>
+								<div className="space-y-6">
+									<div
+										className={`grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-0 md:divide-x ${isLight ? "md:divide-zinc-200" : "md:divide-zinc-800"}`}
+									>
+										{/* Start Time Section */}
+										<div className="space-y-3 md:pr-6 lg:pr-12">
+											<div className="flex flex-col gap-1">
+												<label className={modalLabelClass}>
+													Status Start Time
+												</label>
+												<p className={modalSubLabelClass}>
+													Indicate when you expect this status to begin (or
+													leave as Now)
+												</p>
+											</div>
 
-										<div className="flex w-full gap-2">
-											{[
-												{mins: 0, label: "Now"},
-												{mins: 15, label: "+15m"},
-												{mins: 30, label: "+30m"},
-												{mins: 60, label: "+1h"},
-												{mins: 120, label: "+2h"},
-											].map(({mins, label}) => {
-												const targetTimeStr =
-													mins === 0 ? "" : getReturnTimeStr(mins);
-												const isSelected =
-													(!startTime && mins === 0) ||
-													startTime === targetTimeStr;
-												return (
-													<Button
-														key={mins}
-														variant="outline"
-														onClick={() => {
-															setStartTime(targetTimeStr);
-															// Reset finish time when changing start time to avoid stale offsets
+											<div className="flex w-full gap-2">
+												{[
+													{mins: 0, label: "Now"},
+													{mins: 15, label: "+15m"},
+													{mins: 30, label: "+30m"},
+													{mins: 60, label: "+1h"},
+													{mins: 120, label: "+2h"},
+												].map(({mins, label}) => {
+													const targetTimeStr =
+														mins === 0 ? "" : getReturnTimeStr(mins);
+													const isSelected =
+														(!startTime && mins === 0) ||
+														startTime === targetTimeStr;
+													return (
+														<Button
+															key={mins}
+															variant="outline"
+															onClick={() => {
+																setStartTime(targetTimeStr);
+																// Reset finish time when changing start time to avoid stale offsets
+																setFinishTime("");
+															}}
+															className={`${modalTimeBtnClass} flex-1 h-9 text-xs sm:text-sm font-semibold rounded-md ${
+																isSelected
+																	? isLight
+																		? "bg-emerald-100/80 border-emerald-300 text-emerald-800"
+																		: "bg-emerald-950/60 border-emerald-800 text-emerald-400"
+																	: ""
+															}`}
+														>
+															{label}
+														</Button>
+													);
+												})}
+											</div>
+
+											<div className="flex items-center gap-3 py-0 mt-1.5">
+												<div
+													className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
+												/>
+												<span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400 dark:text-zinc-500">
+													or
+												</span>
+												<div
+													className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
+												/>
+											</div>
+
+											<div className="flex gap-2 justify-center items-center mt-1.5 w-full">
+												{/* Start Hour Select */}
+												<div className="relative flex-1 flex items-center">
+													<Icons.Clock className="absolute left-3 h-4 w-4 text-zinc-500 pointer-events-none z-10" />
+													<Select
+														value={
+															startTimeParsed.isSet ? startTimeParsed.hour : ""
+														}
+														onValueChange={(val) => {
+															handleStartTimePickerChange(val, "", "");
 															setFinishTime("");
 														}}
-														className={`${modalTimeBtnClass} flex-1 h-9 text-xs sm:text-sm font-semibold rounded-md ${
-															isSelected
-																? isLight
-																	? "bg-emerald-100/80 border-emerald-300 text-emerald-800"
-																	: "bg-emerald-950/60 border-emerald-800 text-emerald-400"
+													>
+														<SelectTrigger
+															className={`pl-9 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="Hour" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
+															{Array.from({length: 12}, (_, i) =>
+																(i + 1).toString(),
+															).map((h) => (
+																<SelectItem
+																	key={h}
+																	value={h}
+																	className={
+																		isLight
+																			? "hover:bg-zinc-100 text-zinc-900"
+																			: "hover:bg-zinc-900 text-zinc-200"
+																	}
+																>
+																	{h}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												</div>
+
+												<span className="text-sm font-bold text-zinc-400">
+													:
+												</span>
+
+												{/* Start Minute Select */}
+												<div className="relative flex-1 flex items-center">
+													<Select
+														value={
+															startTimeParsed.isSet
+																? startTimeParsed.minute
 																: ""
-														}`}
-													>
-														{label}
-													</Button>
-												);
-											})}
-										</div>
-
-										<div className="flex items-center gap-3 py-0 mt-1.5">
-											<div
-												className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
-											/>
-											<span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400 dark:text-zinc-500">
-												or
-											</span>
-											<div
-												className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
-											/>
-										</div>
-
-										<div className="flex gap-2 justify-center items-center mt-1.5 w-full">
-											{/* Start Hour Select */}
-											<div className="relative flex-1 flex items-center">
-												<Icons.Clock className="absolute left-3 h-4 w-4 text-zinc-500 pointer-events-none z-10" />
-												<Select
-													value={
-														startTimeParsed.isSet ? startTimeParsed.hour : ""
-													}
-													onValueChange={(val) => {
-														handleStartTimePickerChange(val, "", "");
-														setFinishTime("");
-													}}
-												>
-													<SelectTrigger
-														className={`pl-9 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="Hour" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
 														}
+														onValueChange={(val) => {
+															handleStartTimePickerChange("", val, "");
+															setFinishTime("");
+														}}
 													>
-														{Array.from({length: 12}, (_, i) =>
-															(i + 1).toString(),
-														).map((h) => (
+														<SelectTrigger
+															className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="Min" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
+															{Array.from({length: 12}, (_, i) =>
+																(i * 5).toString().padStart(2, "0"),
+															).map((m) => (
+																<SelectItem
+																	key={m}
+																	value={m}
+																	className={
+																		isLight
+																			? "hover:bg-zinc-100 text-zinc-900"
+																			: "hover:bg-zinc-900 text-zinc-200"
+																	}
+																>
+																	{m}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												</div>
+
+												{/* Start AM/PM Select */}
+												<div className="relative flex-1 flex items-center">
+													<Select
+														value={
+															startTimeParsed.isSet ? startTimeParsed.ampm : ""
+														}
+														onValueChange={(val) => {
+															handleStartTimePickerChange("", "", val);
+															setFinishTime("");
+														}}
+													>
+														<SelectTrigger
+															className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="AM/PM" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
 															<SelectItem
-																key={h}
-																value={h}
+																value="AM"
 																className={
 																	isLight
 																		? "hover:bg-zinc-100 text-zinc-900"
 																		: "hover:bg-zinc-900 text-zinc-200"
 																}
 															>
-																{h}
+																AM
 															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-
-											<span className="text-sm font-bold text-zinc-400">:</span>
-
-											{/* Start Minute Select */}
-											<div className="relative flex-1 flex items-center">
-												<Select
-													value={
-														startTimeParsed.isSet ? startTimeParsed.minute : ""
-													}
-													onValueChange={(val) => {
-														handleStartTimePickerChange("", val, "");
-														setFinishTime("");
-													}}
-												>
-													<SelectTrigger
-														className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="Min" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
-														}
-													>
-														{Array.from({length: 12}, (_, i) =>
-															(i * 5).toString().padStart(2, "0"),
-														).map((m) => (
 															<SelectItem
-																key={m}
-																value={m}
+																value="PM"
 																className={
 																	isLight
 																		? "hover:bg-zinc-100 text-zinc-900"
 																		: "hover:bg-zinc-900 text-zinc-200"
 																}
 															>
-																{m}
+																PM
 															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-
-											{/* Start AM/PM Select */}
-											<div className="relative flex-1 flex items-center">
-												<Select
-													value={
-														startTimeParsed.isSet ? startTimeParsed.ampm : ""
-													}
-													onValueChange={(val) => {
-														handleStartTimePickerChange("", "", val);
-														setFinishTime("");
-													}}
-												>
-													<SelectTrigger
-														className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="AM/PM" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
-														}
-													>
-														<SelectItem
-															value="AM"
-															className={
-																isLight
-																	? "hover:bg-zinc-100 text-zinc-900"
-																	: "hover:bg-zinc-900 text-zinc-200"
-															}
-														>
-															AM
-														</SelectItem>
-														<SelectItem
-															value="PM"
-															className={
-																isLight
-																	? "hover:bg-zinc-100 text-zinc-900"
-																	: "hover:bg-zinc-900 text-zinc-200"
-															}
-														>
-															PM
-														</SelectItem>
-													</SelectContent>
-												</Select>
+														</SelectContent>
+													</Select>
+												</div>
 											</div>
 										</div>
-									</div>
 
-									{/* Divider line between start and end times */}
-									<div
-										className={`h-px w-full ${isLight ? "bg-zinc-200" : "bg-zinc-800"} my-4`}
-									/>
+										{/* Divider line for mobile */}
+										<div
+											className={`h-px w-full md:hidden ${isLight ? "bg-zinc-200" : "bg-zinc-800"} my-2`}
+										/>
 
-									{/* End Time Section */}
-									<div className="space-y-3">
-										<div className="flex flex-col gap-1">
-											<label className={modalLabelClass}>Status End Time</label>
-											<p className={modalSubLabelClass}>
-												{startTime
-													? "Indicate when you expect to finish this status"
-													: "Indicate when you expect to finish this status"}
-											</p>
-										</div>
+										{/* End Time Section */}
+										<div className="space-y-3 md:pl-6 lg:pl-12">
+											<div className="flex flex-col gap-1">
+												<label className={modalLabelClass}>
+													Status End Time
+												</label>
+												<p className={modalSubLabelClass}>
+													{startTime
+														? "Indicate when you expect to finish this status"
+														: "Indicate when you expect to finish this status"}
+												</p>
+											</div>
 
-										<div className="flex w-full gap-2">
-											{[15, 30, 45, 60, 120].map((mins) => {
-												const label = mins >= 60 ? `${mins / 60}h` : `${mins}m`;
-												const targetTimeStr = getReturnTimeStr(mins, startTime);
-												const isSelected = finishTime === targetTimeStr;
-												return (
-													<Button
-														key={mins}
-														variant="outline"
-														onClick={() => setFinishTime(targetTimeStr)}
-														className={`${modalTimeBtnClass} flex-1 h-9 text-xs sm:text-sm font-semibold rounded-md ${
-															isSelected
-																? isLight
-																	? "bg-emerald-100/80 border-emerald-300 text-emerald-800"
-																	: "bg-emerald-950/60 border-emerald-800 text-emerald-400"
+											<div className="flex w-full gap-2">
+												{[15, 30, 45, 60, 120].map((mins) => {
+													const label =
+														mins >= 60 ? `${mins / 60}h` : `${mins}m`;
+													const targetTimeStr = getReturnTimeStr(
+														mins,
+														startTime,
+													);
+													const isSelected = finishTime === targetTimeStr;
+													return (
+														<Button
+															key={mins}
+															variant="outline"
+															onClick={() => setFinishTime(targetTimeStr)}
+															className={`${modalTimeBtnClass} flex-1 h-9 text-xs sm:text-sm font-semibold rounded-md ${
+																isSelected
+																	? isLight
+																		? "bg-emerald-100/80 border-emerald-300 text-emerald-800"
+																		: "bg-emerald-950/60 border-emerald-800 text-emerald-400"
+																	: ""
+															}`}
+														>
+															+{label}
+														</Button>
+													);
+												})}
+											</div>
+
+											<div className="flex items-center gap-3 py-0 mt-1.5">
+												<div
+													className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
+												/>
+												<span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400 dark:text-zinc-500">
+													or
+												</span>
+												<div
+													className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
+												/>
+											</div>
+
+											<div className="flex gap-2 justify-center items-center mt-1.5 w-full">
+												{/* End Hour Select */}
+												<div className="relative flex-1 flex items-center">
+													<Icons.Clock className="absolute left-3 h-4 w-4 text-zinc-500 pointer-events-none z-10" />
+													<Select
+														value={
+															finishTimeParsed.isSet
+																? finishTimeParsed.hour
 																: ""
-														}`}
-													>
-														+{label}
-													</Button>
-												);
-											})}
-										</div>
-
-										<div className="flex items-center gap-3 py-0 mt-1.5">
-											<div
-												className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
-											/>
-											<span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400 dark:text-zinc-500">
-												or
-											</span>
-											<div
-												className={`h-px flex-1 ${isLight ? "bg-zinc-200" : "bg-zinc-800"}`}
-											/>
-										</div>
-
-										<div className="flex gap-2 justify-center items-center mt-1.5 w-full">
-											{/* End Hour Select */}
-											<div className="relative flex-1 flex items-center">
-												<Icons.Clock className="absolute left-3 h-4 w-4 text-zinc-500 pointer-events-none z-10" />
-												<Select
-													value={
-														finishTimeParsed.isSet ? finishTimeParsed.hour : ""
-													}
-													onValueChange={(val) =>
-														handleFinishTimePickerChange(val, "", "")
-													}
-												>
-													<SelectTrigger
-														className={`pl-9 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="Hour" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
+														}
+														onValueChange={(val) =>
+															handleFinishTimePickerChange(val, "", "")
 														}
 													>
-														{Array.from({length: 12}, (_, i) =>
-															(i + 1).toString(),
-														).map((h) => (
+														<SelectTrigger
+															className={`pl-9 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="Hour" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
+															{Array.from({length: 12}, (_, i) =>
+																(i + 1).toString(),
+															).map((h) => (
+																<SelectItem
+																	key={h}
+																	value={h}
+																	className={
+																		isLight
+																			? "hover:bg-zinc-100 text-zinc-900"
+																			: "hover:bg-zinc-900 text-zinc-200"
+																	}
+																>
+																	{h}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												</div>
+
+												<span className="text-sm font-bold text-zinc-400">
+													:
+												</span>
+
+												{/* End Minute Select */}
+												<div className="relative flex-1 flex items-center">
+													<Select
+														value={
+															finishTimeParsed.isSet
+																? finishTimeParsed.minute
+																: ""
+														}
+														onValueChange={(val) =>
+															handleFinishTimePickerChange("", val, "")
+														}
+													>
+														<SelectTrigger
+															className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="Min" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
+															{Array.from({length: 12}, (_, i) =>
+																(i * 5).toString().padStart(2, "0"),
+															).map((m) => (
+																<SelectItem
+																	key={m}
+																	value={m}
+																	className={
+																		isLight
+																			? "hover:bg-zinc-100 text-zinc-900"
+																			: "hover:bg-zinc-900 text-zinc-200"
+																	}
+																>
+																	{m}
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												</div>
+
+												{/* End AM/PM Select */}
+												<div className="relative flex-1 flex items-center">
+													<Select
+														value={
+															finishTimeParsed.isSet
+																? finishTimeParsed.ampm
+																: ""
+														}
+														onValueChange={(val) =>
+															handleFinishTimePickerChange("", "", val)
+														}
+													>
+														<SelectTrigger
+															className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
+																isLight
+																	? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
+																	: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
+															} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
+														>
+															<SelectValue placeholder="AM/PM" />
+														</SelectTrigger>
+														<SelectContent
+															className={
+																isLight
+																	? "bg-white text-zinc-900 border-zinc-200"
+																	: "bg-zinc-950 text-zinc-200 border-zinc-800"
+															}
+														>
 															<SelectItem
-																key={h}
-																value={h}
+																value="AM"
 																className={
 																	isLight
 																		? "hover:bg-zinc-100 text-zinc-900"
 																		: "hover:bg-zinc-900 text-zinc-200"
 																}
 															>
-																{h}
+																AM
 															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-
-											<span className="text-sm font-bold text-zinc-400">:</span>
-
-											{/* End Minute Select */}
-											<div className="relative flex-1 flex items-center">
-												<Select
-													value={
-														finishTimeParsed.isSet
-															? finishTimeParsed.minute
-															: ""
-													}
-													onValueChange={(val) =>
-														handleFinishTimePickerChange("", val, "")
-													}
-												>
-													<SelectTrigger
-														className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="Min" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
-														}
-													>
-														{Array.from({length: 12}, (_, i) =>
-															(i * 5).toString().padStart(2, "0"),
-														).map((m) => (
 															<SelectItem
-																key={m}
-																value={m}
+																value="PM"
 																className={
 																	isLight
 																		? "hover:bg-zinc-100 text-zinc-900"
 																		: "hover:bg-zinc-900 text-zinc-200"
 																}
 															>
-																{m}
+																PM
 															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											</div>
-
-											{/* End AM/PM Select */}
-											<div className="relative flex-1 flex items-center">
-												<Select
-													value={
-														finishTimeParsed.isSet ? finishTimeParsed.ampm : ""
-													}
-													onValueChange={(val) =>
-														handleFinishTimePickerChange("", "", val)
-													}
-												>
-													<SelectTrigger
-														className={`pl-3 pr-3 !h-9 w-full rounded-md border ${
-															isLight
-																? "border-zinc-200 bg-zinc-50 text-zinc-900 data-[placeholder]:text-zinc-400"
-																: "border-zinc-800 bg-zinc-950 text-zinc-200 data-[placeholder]:text-zinc-400"
-														} text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/25 cursor-pointer`}
-													>
-														<SelectValue placeholder="AM/PM" />
-													</SelectTrigger>
-													<SelectContent
-														className={
-															isLight
-																? "bg-white text-zinc-900 border-zinc-200"
-																: "bg-zinc-950 text-zinc-200 border-zinc-800"
-														}
-													>
-														<SelectItem
-															value="AM"
-															className={
-																isLight
-																	? "hover:bg-zinc-100 text-zinc-900"
-																	: "hover:bg-zinc-900 text-zinc-200"
-															}
-														>
-															AM
-														</SelectItem>
-														<SelectItem
-															value="PM"
-															className={
-																isLight
-																	? "hover:bg-zinc-100 text-zinc-900"
-																	: "hover:bg-zinc-900 text-zinc-200"
-															}
-														>
-															PM
-														</SelectItem>
-													</SelectContent>
-												</Select>
+														</SelectContent>
+													</Select>
+												</div>
 											</div>
 										</div>
-									</div>
-
+									</div>{" "}
+									{/* End Grid */}
 									{/* Visual Confirmation Card */}
 									{(startTime || finishTime) && !rangeInvalid && (
 										<div
@@ -1343,7 +1371,6 @@ export function DoorSignControl({
 											</Button>
 										</div>
 									)}
-
 									{/* Invalid Time Range Alert */}
 									{rangeInvalid && (
 										<div
@@ -1361,7 +1388,7 @@ export function DoorSignControl({
 							)}
 						</div>
 
-						<DialogFooter
+						<div
 							className={`flex gap-2 sm:justify-end border-t ${isLight ? "border-zinc-150" : "border-zinc-900"} pt-4 mt-2`}
 						>
 							<Button
@@ -1386,9 +1413,9 @@ export function DoorSignControl({
 							>
 								Activate
 							</Button>
-						</DialogFooter>
-					</DialogContent>
-				</Dialog>
+						</div>
+					</div>
+				</section>
 			)}
 			{isAddPresetOpen && (
 				<AddPresetDialog
