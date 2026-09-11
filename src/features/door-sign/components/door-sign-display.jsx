@@ -300,12 +300,8 @@ export function DoorSignDisplay({
 
 			{/* Main Status Display Area */}
 			<main className="z-10 flex-1 flex flex-col items-start justify-center w-full ml-0 mr-auto my-6">
-				{/* Active Status Icon with Pulse Ring */}
+				{/* Active Status Icon */}
 				<div className="relative flex items-center justify-center h-16 w-16 mb-8">
-					<span
-						className={`animate-ping absolute inline-flex h-full w-full rounded-2xl ${pulsePingClass} opacity-25`}
-						style={{animationDuration: "2.5s"}}
-					></span>
 					<div
 						className={`relative inline-flex items-center justify-center rounded-2xl h-16 w-16 ${themeConfig.activeIcon || "bg-zinc-800 text-white"} border ${themeConfig.activeIcon ? "" : "border-zinc-700"}`}
 					>
