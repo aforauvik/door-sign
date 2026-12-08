@@ -1,217 +1,235 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
-import { getSupabaseAuthClient } from "@/lib/supabase/server";
+import {cookies} from "next/headers";
+import {
+	getSupabaseAuthClient,
+	getSupabaseServerClient,
+} from "@/lib/supabase/server";
+import {sendOtpEmail} from "@/lib/mail/mailer";
+import {
+	ACCESS_TOKEN_COOKIE,
+	REFRESH_TOKEN_COOKIE,
+	REFRESH_TOKEN_MAX_AGE,
+	getCookieOptions,
+} from "@/lib/auth/session-cookies";
+import {fetchDoorSignState} from "./door-sign-actions";
 
-export async function signInWithOAuthAction(provider) {
-  try {
-    const headersList = await headers();
-    const host = headersList.get("host") || "localhost:3000";
-    const proto = headersList.get("x-forwarded-proto") || "http";
-    const siteUrl = `${proto}://${host}`;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_REGEX = /^\d{6,8}$/;
+const OTP_COOLDOWN_MS = 60 * 1000;
 
-    const supabase = await getSupabaseAuthClient();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${siteUrl}/auth/callback`,
-      },
-    });
-
-    if (error) {
-      console.error("signInWithOAuth error:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true, url: data.url };
-  } catch (err) {
-    console.error("signInWithOAuth exception:", err);
-    return { success: false, error: err.message };
-  }
+function getCooldownStore() {
+	if (!globalThis.__knockLaterOtpCooldowns) {
+		globalThis.__knockLaterOtpCooldowns = new Map();
+	}
+	return globalThis.__knockLaterOtpCooldowns;
 }
 
-export async function signInWithIdTokenAction(idToken) {
-  try {
-    const supabase = await getSupabaseAuthClient();
-    const { data, error } = await supabase.auth.signInWithIdToken({
-      provider: "google",
-      token: idToken,
-    });
-
-    if (error) {
-      console.error("signInWithIdToken error:", error);
-      return { success: false, error: error.message };
-    }
-
-    if (data?.session) {
-      const cookieStore = await cookies();
-      cookieStore.set("sb-access-token", data.session.access_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: data.session.expires_in,
-      });
-      cookieStore.set("sb-refresh-token", data.session.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 30 * 24 * 60 * 60, // 30 days
-      });
-      return { success: true };
-    }
-
-    return { success: false, error: "Authentication failed. No session returned." };
-  } catch (err) {
-    console.error("signInWithIdToken exception:", err);
-    return { success: false, error: err.message };
-  }
+function pruneExpiredCooldowns(store, now) {
+	if (store.size < 500) return;
+	for (const [key, timestamp] of store.entries()) {
+		if (now - timestamp >= OTP_COOLDOWN_MS) {
+			store.delete(key);
+		}
+	}
 }
 
-export async function signUpAction(email, password) {
-  try {
-    const supabase = await getSupabaseAuthClient();
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-    });
-
-    if (error) {
-      console.error("SignUp error:", error);
-      return { success: false, error: error.message };
-    }
-
-    if (data?.session) {
-      // Auto logged in
-      const cookieStore = await cookies();
-      cookieStore.set("sb-access-token", data.session.access_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: data.session.expires_in,
-      });
-      cookieStore.set("sb-refresh-token", data.session.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 30 * 24 * 60 * 60, // 30 days
-      });
-      return { success: true };
-    }
-
-    return {
-      success: true,
-      message: "Please check your email for the confirmation link to complete sign up.",
-    };
-  } catch (err) {
-    console.error("SignUp exception:", err);
-    return { success: false, error: err.message };
-  }
+function setSessionCookies(cookieStore, session) {
+	cookieStore.set(
+		ACCESS_TOKEN_COOKIE,
+		session.access_token,
+		getCookieOptions(session.expires_in),
+	);
+	cookieStore.set(
+		REFRESH_TOKEN_COOKIE,
+		session.refresh_token,
+		getCookieOptions(REFRESH_TOKEN_MAX_AGE),
+	);
 }
 
-export async function signInAction(email, password) {
-  try {
-    const supabase = await getSupabaseAuthClient();
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+export async function sendOtpAction(rawEmail) {
+	try {
+		const email = String(rawEmail || "")
+			.trim()
+			.toLowerCase();
 
-    if (error) {
-      console.error("SignIn error:", error);
-      return { success: false, error: error.message };
-    }
+		if (!EMAIL_REGEX.test(email)) {
+			return {
+				success: false,
+				error: "Please enter a valid email address.",
+			};
+		}
 
-    if (data?.session) {
-      const cookieStore = await cookies();
-      cookieStore.set("sb-access-token", data.session.access_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: data.session.expires_in,
-      });
-      cookieStore.set("sb-refresh-token", data.session.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 30 * 24 * 60 * 60, // 30 days
-      });
-      return { success: true };
-    }
+		const now = Date.now();
+		const cooldownStore = getCooldownStore();
+		pruneExpiredCooldowns(cooldownStore, now);
 
-    return { success: false, error: "Authentication failed. No session returned." };
-  } catch (err) {
-    console.error("SignIn exception:", err);
-    return { success: false, error: err.message };
-  }
+		const lastSentAt = cooldownStore.get(email);
+		if (lastSentAt && now - lastSentAt < OTP_COOLDOWN_MS) {
+			const retryAfterSeconds = Math.ceil(
+				(OTP_COOLDOWN_MS - (now - lastSentAt)) / 1000,
+			);
+			return {
+				success: false,
+				error: `Please wait ${retryAfterSeconds}s before requesting another code.`,
+				retryAfterSeconds,
+			};
+		}
+
+		const supabaseAdmin = getSupabaseServerClient();
+		const {data, error} = await supabaseAdmin.auth.admin.generateLink({
+			type: "magiclink",
+			email,
+		});
+
+		if (error) {
+			console.error("sendOtpAction generateLink error:", error);
+			return {
+				success: false,
+				error: "Unable to generate a verification code. Please try again.",
+			};
+		}
+
+		const emailOtp = data?.properties?.email_otp;
+		if (!emailOtp) {
+			console.error("sendOtpAction missing email_otp in generateLink response");
+			return {
+				success: false,
+				error: "Unable to generate a verification code. Please try again.",
+			};
+		}
+
+		await sendOtpEmail({to: email, otp: emailOtp});
+		cooldownStore.set(email, now);
+
+		return {
+			success: true,
+			email,
+			otpLength: emailOtp.length,
+			cooldownSeconds: Math.floor(OTP_COOLDOWN_MS / 1000),
+		};
+	} catch (err) {
+		console.error("sendOtpAction exception:", err);
+		return {
+			success: false,
+			error: "Failed to send verification email. Please try again.",
+		};
+	}
+}
+
+export async function verifyOtpAction(rawEmail, rawToken) {
+	try {
+		const email = String(rawEmail || "")
+			.trim()
+			.toLowerCase();
+		const token = String(rawToken || "").replace(/\s+/g, "");
+
+		if (!EMAIL_REGEX.test(email)) {
+			return {
+				success: false,
+				error: "Please enter a valid email address.",
+			};
+		}
+
+		if (!OTP_REGEX.test(token)) {
+			return {
+				success: false,
+				error: "Please enter the 6-digit verification code.",
+			};
+		}
+
+		const supabase = await getSupabaseAuthClient();
+		const {data, error} = await supabase.auth.verifyOtp({
+			email,
+			token,
+			type: "email",
+		});
+
+		if (error) {
+			console.error("verifyOtpAction error:", error);
+			return {
+				success: false,
+				error: "Invalid or expired code. Please check the code or request a new one.",
+			};
+		}
+
+		if (!data?.session || !data?.user) {
+			return {
+				success: false,
+				error: "Authentication failed. No session returned.",
+			};
+		}
+
+		// Ensure first-time users immediately have their door sign state row seeded
+		await fetchDoorSignState(data.user.id);
+
+		const cookieStore = await cookies();
+		setSessionCookies(cookieStore, data.session);
+		getCooldownStore().delete(email);
+
+		return {success: true};
+	} catch (err) {
+		console.error("verifyOtpAction exception:", err);
+		return {
+			success: false,
+			error: "An unexpected error occurred during verification. Please try again.",
+		};
+	}
 }
 
 export async function signOutAction() {
-  try {
-    const cookieStore = await cookies();
-    cookieStore.delete("sb-access-token");
-    cookieStore.delete("sb-refresh-token");
-    return { success: true };
-  } catch (err) {
-    console.error("SignOut exception:", err);
-    return { success: false, error: err.message };
-  }
+	try {
+		const cookieStore = await cookies();
+		cookieStore.delete(ACCESS_TOKEN_COOKIE);
+		cookieStore.delete(REFRESH_TOKEN_COOKIE);
+		return {success: true};
+	} catch (err) {
+		console.error("SignOut exception:", err);
+		return {success: false, error: err.message};
+	}
 }
 
 export async function getSessionUser() {
-  try {
-    const cookieStore = await cookies();
-    const accessToken = cookieStore.get("sb-access-token")?.value;
-    const refreshToken = cookieStore.get("sb-refresh-token")?.value;
+	try {
+		const cookieStore = await cookies();
+		const accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
+		const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
 
-    if (!accessToken && !refreshToken) {
-      return null;
-    }
+		if (!accessToken && !refreshToken) {
+			return null;
+		}
 
-    const supabase = await getSupabaseAuthClient();
+		const supabase = await getSupabaseAuthClient();
 
-    if (accessToken) {
-      const { data: { user }, error } = await supabase.auth.getUser(accessToken);
-      if (!error && user) {
-        return user;
-      }
-    }
+		if (accessToken) {
+			const {
+				data: {user},
+				error,
+			} = await supabase.auth.getUser(accessToken);
+			if (!error && user) {
+				return user;
+			}
+		}
 
-    if (refreshToken) {
-      // Access token might be expired or missing (deleted by browser). Try using refresh token.
-      const { data: refreshData, error: refreshError } = await supabase.auth.setSession({
-        access_token: accessToken || "",
-        refresh_token: refreshToken,
-      });
+		if (refreshToken) {
+			const {data: refreshData, error: refreshError} =
+				await supabase.auth.refreshSession({
+					refresh_token: refreshToken,
+				});
 
-      if (!refreshError && refreshData?.user) {
-        // Store the refreshed session tokens
-        cookieStore.set("sb-access-token", refreshData.session.access_token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
-          path: "/",
-          maxAge: refreshData.session.expires_in,
-        });
-        cookieStore.set("sb-refresh-token", refreshData.session.refresh_token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
-          path: "/",
-          maxAge: 30 * 24 * 60 * 60, // 30 days
-        });
-        return refreshData.user;
-      }
-    }
+			if (!refreshError && refreshData?.user && refreshData?.session) {
+				try {
+					setSessionCookies(cookieStore, refreshData.session);
+				} catch {
+					// Called from a Server Component where mutating cookies is not allowed
+				}
+				return refreshData.user;
+			}
+		}
 
-    return null;
-  } catch (err) {
-    console.error("getSessionUser exception:", err);
-    return null;
-  }
+		return null;
+	} catch (err) {
+		console.error("getSessionUser exception:", err);
+		return null;
+	}
 }

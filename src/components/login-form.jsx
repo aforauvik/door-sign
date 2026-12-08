@@ -1,8 +1,11 @@
 "use client";
 
-import {useState} from "react";
+import {useState, useEffect, useRef} from "react";
+import {useRouter} from "next/navigation";
 import {cn} from "@/lib/utils";
 import {Button} from "@/components/ui/button";
+import {Input} from "@/components/ui/input";
+import {Label} from "@/components/ui/label";
 import {
 	Card,
 	CardContent,
@@ -11,127 +14,228 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import {
-	signInWithIdTokenAction,
-	signInWithOAuthAction,
+	sendOtpAction,
+	verifyOtpAction,
 } from "@/features/door-sign/actions/auth-actions";
-import Link from "next/link";
-import {useEffect} from "react";
+import {IconArrowLeft, IconLoader2, IconMail} from "@tabler/icons-react";
 
-export function LoginForm({className, googleClientId, ...props}) {
+const DEFAULT_OTP_LENGTH = 6;
+const DEFAULT_COOLDOWN_SECONDS = 60;
+
+export function LoginForm({className, ...props}) {
+	const router = useRouter();
+	const [step, setStep] = useState("email"); // "email" | "otp"
+	const [email, setEmail] = useState("");
+	const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
+	const [otpDigits, setOtpDigits] = useState(() =>
+		Array(DEFAULT_OTP_LENGTH).fill(""),
+	);
 	const [loading, setLoading] = useState(false);
+	const [resending, setResending] = useState(false);
+	const [cooldown, setCooldown] = useState(0);
 	const [error, setError] = useState("");
-	const [googleLibraryLoaded, setGoogleLibraryLoaded] = useState(false);
+	const [notice, setNotice] = useState("");
+
+	const inputRefs = useRef([]);
 
 	useEffect(() => {
-		if (!googleClientId) {
-			console.warn(
-				"Google Client ID is missing. Falling back to OAuth redirect.",
-			);
+		if (cooldown <= 0) return;
+		const timer = setInterval(() => {
+			setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+		}, 1000);
+		return () => clearInterval(timer);
+	}, [cooldown]);
+
+	useEffect(() => {
+		if (step === "otp") {
+			inputRefs.current[0]?.focus();
+		}
+	}, [step]);
+
+	const handleSendOtp = async (e) => {
+		e.preventDefault();
+		const trimmedEmail = email.trim().toLowerCase();
+		if (!trimmedEmail) {
+			setError("Please enter your email address.");
 			return;
 		}
 
-		let initialized = false;
-		let interval;
-
-		const initGoogleSignIn = () => {
-			if (typeof window !== "undefined" && window.google) {
-				try {
-					const container = document.getElementById("google-signin-btn-container");
-					if (!container) return;
-
-					container.innerHTML = "";
-
-					const containerWidth = container.clientWidth || 336;
-					const clampedWidth = Math.max(200, Math.min(400, containerWidth));
-
-					if (!initialized) {
-						window.google.accounts.id.initialize({
-							client_id: googleClientId,
-							callback: async (response) => {
-								setLoading(true);
-								setError("");
-								try {
-									const res = await signInWithIdTokenAction(response.credential);
-									if (res.success) {
-										window.location.href = "/";
-									} else {
-										setError(res.error || "Failed to sign in with Google.");
-										setLoading(false);
-									}
-								} catch (err) {
-									setError("An unexpected error occurred during Google sign-in.");
-									setLoading(false);
-								}
-							},
-						});
-						initialized = true;
-					}
-
-					window.google.accounts.id.renderButton(
-						container,
-						{
-							theme: "outline",
-							size: "large",
-							width: clampedWidth.toString(),
-							text: "continue_with",
-							shape: "rectangular",
-						},
-					);
-					setGoogleLibraryLoaded(true);
-				} catch (e) {
-					console.error("Error initializing Google Identity Services:", e);
-				}
-			}
-		};
-
-		if (typeof window !== "undefined" && window.google) {
-			initGoogleSignIn();
-		} else {
-			let attempts = 0;
-			interval = setInterval(() => {
-				attempts++;
-				if (window.google) {
-					clearInterval(interval);
-					initGoogleSignIn();
-				} else if (attempts > 30) {
-					clearInterval(interval);
-					console.error("Google Client library (gsi/client) failed to load.");
-				}
-			}, 100);
-		}
-
-		let resizeTimeout;
-		const handleResize = () => {
-			clearTimeout(resizeTimeout);
-			resizeTimeout = setTimeout(() => {
-				initGoogleSignIn();
-			}, 150);
-		};
-
-		window.addEventListener("resize", handleResize);
-		return () => {
-			if (interval) clearInterval(interval);
-			window.removeEventListener("resize", handleResize);
-			clearTimeout(resizeTimeout);
-		};
-	}, [googleClientId]);
-
-	const handleOAuthLogin = async (provider) => {
 		setLoading(true);
 		setError("");
+		setNotice("");
 
 		try {
-			const res = await signInWithOAuthAction(provider);
-			if (res.success && res.url) {
-				window.location.href = res.url;
+			const res = await sendOtpAction(trimmedEmail);
+			if (res.success) {
+				const length = res.otpLength || DEFAULT_OTP_LENGTH;
+				setEmail(res.email || trimmedEmail);
+				setOtpLength(length);
+				setOtpDigits(Array(length).fill(""));
+				setCooldown(res.cooldownSeconds || DEFAULT_COOLDOWN_SECONDS);
+				setStep("otp");
 			} else {
-				setError(res.error || `Failed to sign in with ${provider}.`);
-				setLoading(false);
+				setError(res.error || "Failed to send login code.");
+				if (res.retryAfterSeconds) {
+					setCooldown(res.retryAfterSeconds);
+				}
 			}
-		} catch (err) {
+		} catch {
 			setError("An unexpected error occurred. Please try again.");
+		} finally {
 			setLoading(false);
 		}
+	};
+
+	const submitOtpCode = async (code) => {
+		if (code.length !== otpLength) {
+			setError(`Please enter all ${otpLength} digits.`);
+			return;
+		}
+
+		setLoading(true);
+		setError("");
+		setNotice("");
+
+		try {
+			const res = await verifyOtpAction(email, code);
+			if (res.success) {
+				router.replace("/");
+				router.refresh();
+			} else {
+				setError(res.error || "Invalid or expired code.");
+				setLoading(false);
+			}
+		} catch {
+			setError("An unexpected error occurred during verification.");
+			setLoading(false);
+		}
+	};
+
+	const handleVerifySubmit = async (e) => {
+		e.preventDefault();
+		await submitOtpCode(otpDigits.join(""));
+	};
+
+	const handleResendOtp = async () => {
+		if (cooldown > 0 || resending || loading) return;
+
+		setResending(true);
+		setError("");
+		setNotice("");
+
+		try {
+			const res = await sendOtpAction(email);
+			if (res.success) {
+				const length = res.otpLength || otpLength;
+				setOtpLength(length);
+				setOtpDigits(Array(length).fill(""));
+				setCooldown(res.cooldownSeconds || DEFAULT_COOLDOWN_SECONDS);
+				setNotice("A new verification code has been sent to your email.");
+				inputRefs.current[0]?.focus();
+			} else {
+				setError(res.error || "Failed to resend code.");
+				if (res.retryAfterSeconds) {
+					setCooldown(res.retryAfterSeconds);
+				}
+			}
+		} catch {
+			setError("Failed to resend code. Please try again.");
+		} finally {
+			setResending(false);
+		}
+	};
+
+	const handleDigitChange = (index, rawValue) => {
+		const digitsOnly = rawValue.replace(/\D/g, "");
+		setError("");
+
+		if (!digitsOnly) {
+			const next = [...otpDigits];
+			next[index] = "";
+			setOtpDigits(next);
+			return;
+		}
+
+		// Handle multi-character input (e.g. mobile OS OTP autofill or paste)
+		if (digitsOnly.length > 1) {
+			const next = [...otpDigits];
+			for (let i = 0; i < digitsOnly.length && index + i < otpLength; i++) {
+				next[index + i] = digitsOnly[i];
+			}
+			setOtpDigits(next);
+
+			const nextFocusIndex = Math.min(index + digitsOnly.length, otpLength - 1);
+			inputRefs.current[nextFocusIndex]?.focus();
+
+			const fullCode = next.join("");
+			if (fullCode.length === otpLength && !next.includes("")) {
+				submitOtpCode(fullCode);
+			}
+			return;
+		}
+
+		const next = [...otpDigits];
+		next[index] = digitsOnly;
+		setOtpDigits(next);
+
+		if (index < otpLength - 1) {
+			inputRefs.current[index + 1]?.focus();
+		} else {
+			const fullCode = next.join("");
+			if (fullCode.length === otpLength && !next.includes("")) {
+				submitOtpCode(fullCode);
+			}
+		}
+	};
+
+	const handleDigitKeyDown = (index, e) => {
+		if (e.key === "Backspace") {
+			if (otpDigits[index]) {
+				const next = [...otpDigits];
+				next[index] = "";
+				setOtpDigits(next);
+			} else if (index > 0) {
+				const next = [...otpDigits];
+				next[index - 1] = "";
+				setOtpDigits(next);
+				inputRefs.current[index - 1]?.focus();
+			}
+		} else if (e.key === "ArrowLeft" && index > 0) {
+			inputRefs.current[index - 1]?.focus();
+		} else if (e.key === "ArrowRight" && index < otpLength - 1) {
+			inputRefs.current[index + 1]?.focus();
+		}
+	};
+
+	const handleOtpPaste = (e) => {
+		e.preventDefault();
+		const pasted = e.clipboardData
+			.getData("text")
+			.replace(/\D/g, "")
+			.slice(0, otpLength);
+
+		if (!pasted) return;
+
+		const next = Array(otpLength).fill("");
+		for (let i = 0; i < pasted.length; i++) {
+			next[i] = pasted[i];
+		}
+		setOtpDigits(next);
+		setError("");
+
+		const focusIndex = Math.min(pasted.length, otpLength - 1);
+		inputRefs.current[focusIndex]?.focus();
+
+		if (pasted.length === otpLength) {
+			submitOtpCode(pasted);
+		}
+	};
+
+	const handleBackToEmail = () => {
+		setStep("email");
+		setOtpDigits(Array(otpLength).fill(""));
+		setError("");
+		setNotice("");
 	};
 
 	return (
@@ -139,119 +243,164 @@ export function LoginForm({className, googleClientId, ...props}) {
 			<Card className="border-zinc-800 bg-zinc-950 text-zinc-100">
 				<CardHeader className="text-center">
 					<CardTitle className="text-xl font-bold text-zinc-200">
-						Welcome Back
+						{step === "email" ? "Welcome Back" : "Check Your Email"}
 					</CardTitle>
 					<CardDescription className="text-zinc-400">
-						Sign in to avoid awkward pauses and interruptions!
+						{step === "email" ? (
+							"Sign in to avoid awkward pauses and interruptions!"
+						) : (
+							<>
+								Enter the {otpLength}-digit code sent to{" "}
+								<span className="text-zinc-200 font-medium">{email}</span>
+							</>
+						)}
 					</CardDescription>
 				</CardHeader>
+
 				<CardContent className="space-y-4">
 					{error && (
-						<div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center font-medium animate-fadeIn">
+						<div
+							role="alert"
+							className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center font-medium animate-fadeIn"
+						>
 							{error}
 						</div>
 					)}
 
-					<div className="flex flex-col gap-3">
-						{googleClientId ? (
-							<div className="relative w-full h-[40px]">
-								{/* Custom visible Google button styled exactly like the GitHub button */}
-								<Button
-									type="button"
-									onClick={() => handleOAuthLogin("google")}
-									disabled={loading}
-									className={cn(
-										"absolute inset-0 w-full h-full bg-white hover:bg-zinc-50 text-zinc-950 border border-zinc-300 font-medium rounded-[8px] flex items-center justify-center gap-3 cursor-pointer shadow-sm text-[14px]",
-										googleLibraryLoaded ? "pointer-events-none" : "pointer-events-auto"
-									)}
+					{notice && (
+						<div
+							role="status"
+							className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 text-center font-medium animate-fadeIn"
+						>
+							{notice}
+						</div>
+					)}
+
+					{step === "email" ? (
+						<form onSubmit={handleSendOtp} className="flex flex-col gap-4">
+							<div className="flex flex-col gap-2">
+								<Label
+									htmlFor="login-email"
+									className="text-xs font-medium text-zinc-300"
 								>
-									<svg
-										className="h-[18px] w-[18px] shrink-0"
-										viewBox="0 0 24 24"
-										xmlns="http://www.w3.org/2000/svg"
-									>
-										<path
-											d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-											fill="#4285F4"
-										/>
-										<path
-											d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-											fill="#34A853"
-										/>
-										<path
-											d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-											fill="#FBBC05"
-										/>
-										<path
-											d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-											fill="#EA4335"
-										/>
-									</svg>
-									<span>Continue with Google</span>
-								</Button>
-								{/* Transparent Google-rendered iframe directly on top */}
-								<div
-									id="google-signin-btn-container"
-									className={cn(
-										"absolute inset-0 w-full h-full opacity-0 [&>div]:!w-full [&_iframe]:!w-full transition-opacity duration-200",
-										googleLibraryLoaded ? "z-10 pointer-events-auto cursor-pointer" : "z-0 pointer-events-none"
-									)}
+									Email address
+								</Label>
+								<Input
+									id="login-email"
+									type="email"
+									placeholder="you@company.com"
+									autoComplete="email"
+									autoFocus
+									required
+									disabled={loading}
+									value={email}
+									onChange={(e) => {
+										setEmail(e.target.value);
+										if (error) setError("");
+									}}
+									className="h-10 bg-zinc-900/80 border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus-visible:border-zinc-600 focus-visible:ring-zinc-700/40"
 								/>
 							</div>
-						) : (
-							<Button
-								onClick={() => handleOAuthLogin("google")}
-								disabled={loading}
-								className="w-full h-[40px] bg-white hover:bg-zinc-100 text-zinc-950 font-medium rounded-[8px] border border-zinc-300 active:scale-[0.98] transition-all flex items-center justify-center gap-3 cursor-pointer shadow-sm text-[14px]"
-							>
-								<svg
-									className="h-[18px] w-[18px] shrink-0"
-									viewBox="0 0 24 24"
-									xmlns="http://www.w3.org/2000/svg"
-								>
-									<path
-										d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-										fill="#4285F4"
-									/>
-									<path
-										d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-										fill="#34A853"
-									/>
-									<path
-										d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-										fill="#FBBC05"
-									/>
-									<path
-										d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-										fill="#EA4335"
-									/>
-								</svg>
-								<span>Continue with Google</span>
-							</Button>
-						)}
 
-						<Button
-							onClick={() => handleOAuthLogin("github")}
-							disabled={loading}
-							className="w-full h-[40px] bg-white hover:bg-zinc-50 text-zinc-950 border border-zinc-300 font-medium rounded-[8px] active:scale-[0.98] transition-all flex items-center justify-center gap-3 cursor-pointer shadow-sm text-[14px]"
-						>
-							<svg
-								className="w-[18px] h-[18px] shrink-0 text-black"
-								viewBox="0 0 16 16"
-								fill="currentColor"
-								aria-hidden="true"
-								focusable="false"
-								role="img"
-								xmlns="http://www.w3.org/2000/svg"
+							<Button
+								type="submit"
+								disabled={loading || !email.trim()}
+								className="w-full h-[40px] bg-white hover:bg-zinc-200 text-zinc-950 font-medium rounded-[8px] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm text-[14px]"
 							>
-								<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-							</svg>
-							<span>Sign in with Github</span>
-						</Button>
-					</div>
+								{loading ? (
+									<>
+										<IconLoader2 className="h-4 w-4 animate-spin" />
+										<span>Sending code...</span>
+									</>
+								) : (
+									<>
+										<IconMail className="h-4 w-4" />
+										<span>Continue with Email</span>
+									</>
+								)}
+							</Button>
+						</form>
+					) : (
+						<form onSubmit={handleVerifySubmit} className="flex flex-col gap-4">
+							<div className="flex flex-col gap-2">
+								<Label
+									htmlFor="otp-digit-0"
+									className="text-xs font-medium text-zinc-300 text-center"
+								>
+									Verification code
+								</Label>
+								<div
+									className="flex items-center justify-center gap-2"
+									onPaste={handleOtpPaste}
+								>
+									{otpDigits.map((digit, index) => (
+										<input
+											key={index}
+											id={`otp-digit-${index}`}
+											ref={(el) => {
+												inputRefs.current[index] = el;
+											}}
+											type="text"
+											inputMode="numeric"
+											autoComplete={index === 0 ? "one-time-code" : "off"}
+											maxLength={otpLength}
+											aria-label={`Digit ${index + 1} of ${otpLength}`}
+											disabled={loading}
+											value={digit}
+											onChange={(e) => handleDigitChange(index, e.target.value)}
+											onKeyDown={(e) => handleDigitKeyDown(index, e)}
+											className="h-12 w-11 rounded-lg border border-zinc-800 bg-zinc-900/80 text-center font-mono text-lg font-semibold text-zinc-100 outline-none transition-colors focus:border-zinc-400 focus:ring-2 focus:ring-zinc-600/40 disabled:opacity-50"
+										/>
+									))}
+								</div>
+							</div>
+
+							<Button
+								type="submit"
+								disabled={loading || otpDigits.join("").length !== otpLength}
+								className="w-full h-[40px] bg-white hover:bg-zinc-200 text-zinc-950 font-medium rounded-[8px] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm text-[14px]"
+							>
+								{loading ? (
+									<>
+										<IconLoader2 className="h-4 w-4 animate-spin" />
+										<span>Verifying...</span>
+									</>
+								) : (
+									<span>Verify &amp; Sign In</span>
+								)}
+							</Button>
+
+							<div className="flex items-center justify-between text-xs pt-1">
+								<button
+									type="button"
+									onClick={handleBackToEmail}
+									disabled={loading}
+									className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+								>
+									<IconArrowLeft className="h-3.5 w-3.5" />
+									<span>Change email</span>
+								</button>
+
+								<button
+									type="button"
+									onClick={handleResendOtp}
+									disabled={cooldown > 0 || resending || loading}
+									className="text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:text-zinc-500 disabled:cursor-not-allowed font-medium"
+								>
+									{resending
+										? "Sending..."
+										: cooldown > 0
+											? `Resend in ${cooldown}s`
+											: "Resend code"}
+								</button>
+							</div>
+						</form>
+					)}
 
 					<div className="text-center text-xs text-zinc-500 mt-4">
-						New here? No signup needed — just click above to sign in.
+						{step === "email"
+							? "New here? No signup needed — we'll create your account automatically."
+							: "Didn't receive the email? Check your spam folder or resend."}
 					</div>
 
 					<div className="text-center text-[11px] text-zinc-500 mt-3 leading-normal px-2">
@@ -272,7 +421,8 @@ export function LoginForm({className, googleClientId, ...props}) {
 							className="underline hover:text-zinc-300 transition-colors"
 						>
 							Privacy Policy
-						</a>.
+						</a>
+						.
 					</div>
 				</CardContent>
 			</Card>

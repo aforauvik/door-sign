@@ -429,7 +429,9 @@ export function DoorSignControl({
 													<span
 														className={`text-xs font-semibold truncate ${isLight ? "text-zinc-800" : "text-zinc-200"}`}
 													>
-														{user.user_metadata?.full_name || "Sign User"}
+														{user.user_metadata?.full_name ||
+															user.email?.split("@")[0] ||
+															"Sign User"}
 													</span>
 													<span
 														className={`text-[10px] truncate ${isLight ? "text-zinc-500" : "text-zinc-400"}`}

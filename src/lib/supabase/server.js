@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
 
 /**
  * Returns a Supabase client configured with the service role key.
@@ -17,13 +16,15 @@ export function getSupabaseServerClient() {
   return createClient(url, serviceRoleKey, {
     auth: {
       persistSession: false,
+      autoRefreshToken: false,
     },
   });
 }
 
 /**
- * Returns a Supabase client configured with the anon key and cookie storage.
- * This is for user authentication operations (e.g. logins, OAuth code exchanges).
+ * Returns a stateless Supabase client configured with the anon key.
+ * Session cookies (`sb-access-token`, `sb-refresh-token`) are managed explicitly
+ * in Server Actions so Server Components can safely read sessions without mutating cookies.
  */
 export async function getSupabaseAuthClient() {
   const url = process.env.SUPABASE_URL;
@@ -33,43 +34,11 @@ export async function getSupabaseAuthClient() {
     throw new Error("Missing Supabase server environment variables.");
   }
 
-  let cookieStore = null;
-  try {
-    cookieStore = await cookies();
-  } catch (e) {
-    console.error("[getSupabaseAuthClient cookies error]:", e);
-  }
-
-  const authConfig = {
-    persistSession: true,
-    flowType: "pkce",
-  };
-
-  if (cookieStore) {
-    authConfig.storage = {
-      getItem(key) {
-        return cookieStore.get(key)?.value;
-      },
-      setItem(key, value, options) {
-        cookieStore.set(key, value, {
-          ...options,
-          httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
-          path: "/",
-        });
-      },
-      removeItem(key, options) {
-        cookieStore.delete({
-          name: key,
-          path: "/",
-          ...options,
-        });
-      },
-    };
-  }
-
   return createClient(url, anonKey, {
-    auth: authConfig,
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
   });
 }
