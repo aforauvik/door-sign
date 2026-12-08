@@ -1,19 +1,20 @@
-import {redirect} from "next/navigation";
 import {getSessionUser} from "@/features/door-sign/actions/auth-actions";
 import {DoorSignContainer} from "@/features/door-sign/components/door-sign-container";
+import {LandingPage} from "@/features/landing/components/landing-page";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-	title: "Knock Later | Digital Door Sign",
-	description: "Digital door sign for your office",
+	title: "Knock Later | Smart Office Door Sign for Deep Focus",
+	description:
+		"Turn any spare iPad or tablet into a premium, interactive office door display. Control it remotely, prevent walk-in interruptions, and protect your deep focus.",
 };
 
 export default async function Home() {
 	const user = await getSessionUser();
 
 	if (!user) {
-		redirect("/login");
+		return <LandingPage />;
 	}
 
 	return (

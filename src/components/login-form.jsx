@@ -2,6 +2,7 @@
 
 import {useState, useEffect, useRef} from "react";
 import {useRouter} from "next/navigation";
+import Link from "next/link";
 import {cn} from "@/lib/utils";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -405,23 +406,19 @@ export function LoginForm({className, ...props}) {
 
 					<div className="text-center text-[11px] text-zinc-500 mt-3 leading-normal px-2">
 						By signing in, you agree to our{" "}
-						<a
-							href="https://knocklater.com/terms"
-							target="_blank"
-							rel="noopener noreferrer"
+						<Link
+							href="/terms"
 							className="underline hover:text-zinc-300 transition-colors"
 						>
 							Terms of Service
-						</a>{" "}
+						</Link>{" "}
 						and{" "}
-						<a
-							href="https://knocklater.com/"
-							target="_blank"
-							rel="noopener noreferrer"
+						<Link
+							href="/privacy"
 							className="underline hover:text-zinc-300 transition-colors"
 						>
 							Privacy Policy
-						</a>
+						</Link>
 						.
 					</div>
 				</CardContent>
