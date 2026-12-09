@@ -38,6 +38,7 @@ export function LoginForm({className, ...props}) {
 	const [notice, setNotice] = useState("");
 
 	const inputRefs = useRef([]);
+	const verifyingRef = useRef(false);
 
 	useEffect(() => {
 		if (cooldown <= 0) return;
@@ -88,11 +89,13 @@ export function LoginForm({className, ...props}) {
 	};
 
 	const submitOtpCode = async (code) => {
+		if (verifyingRef.current) return;
 		if (code.length !== otpLength) {
 			setError(`Please enter all ${otpLength} digits.`);
 			return;
 		}
 
+		verifyingRef.current = true;
 		setLoading(true);
 		setError("");
 		setNotice("");
@@ -103,10 +106,12 @@ export function LoginForm({className, ...props}) {
 				router.replace("/");
 				router.refresh();
 			} else {
+				verifyingRef.current = false;
 				setError(res.error || "Invalid or expired code.");
 				setLoading(false);
 			}
 		} catch {
+			verifyingRef.current = false;
 			setError("An unexpected error occurred during verification.");
 			setLoading(false);
 		}
