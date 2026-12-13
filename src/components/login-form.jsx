@@ -14,6 +14,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import {TurnstileWidget} from "@/components/turnstile-widget";
 import {
 	sendOtpAction,
 	verifyOtpAction,
@@ -23,7 +24,7 @@ import {IconArrowLeft, IconLoader2, IconMail} from "@tabler/icons-react";
 const DEFAULT_OTP_LENGTH = 6;
 const DEFAULT_COOLDOWN_SECONDS = 60;
 
-export function LoginForm({className, ...props}) {
+export function LoginForm({className, turnstileSiteKey, ...props}) {
 	const router = useRouter();
 	const [step, setStep] = useState("email"); // "email" | "otp"
 	const [email, setEmail] = useState("");
@@ -31,6 +32,7 @@ export function LoginForm({className, ...props}) {
 	const [otpDigits, setOtpDigits] = useState(() =>
 		Array(DEFAULT_OTP_LENGTH).fill(""),
 	);
+	const [turnstileToken, setTurnstileToken] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [resending, setResending] = useState(false);
 	const [cooldown, setCooldown] = useState(0);
@@ -39,6 +41,7 @@ export function LoginForm({className, ...props}) {
 
 	const inputRefs = useRef([]);
 	const verifyingRef = useRef(false);
+	const turnstileRef = useRef(null);
 
 	useEffect(() => {
 		if (cooldown <= 0) return;
@@ -54,11 +57,20 @@ export function LoginForm({className, ...props}) {
 		}
 	}, [step]);
 
+	const resetTurnstile = () => {
+		setTurnstileToken("");
+		turnstileRef.current?.reset();
+	};
+
 	const handleSendOtp = async (e) => {
 		e.preventDefault();
 		const trimmedEmail = email.trim().toLowerCase();
 		if (!trimmedEmail) {
 			setError("Please enter your email address.");
+			return;
+		}
+		if (!turnstileToken) {
+			setError("Please wait for the security check to complete.");
 			return;
 		}
 
@@ -67,7 +79,7 @@ export function LoginForm({className, ...props}) {
 		setNotice("");
 
 		try {
-			const res = await sendOtpAction(trimmedEmail);
+			const res = await sendOtpAction(trimmedEmail, turnstileToken);
 			if (res.success) {
 				const length = res.otpLength || DEFAULT_OTP_LENGTH;
 				setEmail(res.email || trimmedEmail);
@@ -84,6 +96,8 @@ export function LoginForm({className, ...props}) {
 		} catch {
 			setError("An unexpected error occurred. Please try again.");
 		} finally {
+			// Turnstile tokens are single-use; always reset after an attempt
+			resetTurnstile();
 			setLoading(false);
 		}
 	};
@@ -124,13 +138,17 @@ export function LoginForm({className, ...props}) {
 
 	const handleResendOtp = async () => {
 		if (cooldown > 0 || resending || loading) return;
+		if (!turnstileToken) {
+			setError("Please complete the security check before resending.");
+			return;
+		}
 
 		setResending(true);
 		setError("");
 		setNotice("");
 
 		try {
-			const res = await sendOtpAction(email);
+			const res = await sendOtpAction(email, turnstileToken);
 			if (res.success) {
 				const length = res.otpLength || otpLength;
 				setOtpLength(length);
@@ -147,6 +165,7 @@ export function LoginForm({className, ...props}) {
 		} catch {
 			setError("Failed to resend code. Please try again.");
 		} finally {
+			resetTurnstile();
 			setResending(false);
 		}
 	};
@@ -162,7 +181,6 @@ export function LoginForm({className, ...props}) {
 			return;
 		}
 
-		// Handle multi-character input (e.g. mobile OS OTP autofill or paste)
 		if (digitsOnly.length > 1) {
 			const next = [...otpDigits];
 			for (let i = 0; i < digitsOnly.length && index + i < otpLength; i++) {
@@ -242,6 +260,7 @@ export function LoginForm({className, ...props}) {
 		setOtpDigits(Array(otpLength).fill(""));
 		setError("");
 		setNotice("");
+		resetTurnstile();
 	};
 
 	return (
@@ -310,7 +329,7 @@ export function LoginForm({className, ...props}) {
 
 							<Button
 								type="submit"
-								disabled={loading || !email.trim()}
+								disabled={loading || !email.trim() || !turnstileToken}
 								className="w-full h-[40px] bg-white hover:bg-zinc-200 text-zinc-950 font-medium rounded-[8px] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm text-[14px]"
 							>
 								{loading ? (
@@ -390,7 +409,9 @@ export function LoginForm({className, ...props}) {
 								<button
 									type="button"
 									onClick={handleResendOtp}
-									disabled={cooldown > 0 || resending || loading}
+									disabled={
+										cooldown > 0 || resending || loading || !turnstileToken
+									}
 									className="text-zinc-300 hover:text-white transition-colors cursor-pointer disabled:text-zinc-500 disabled:cursor-not-allowed font-medium"
 								>
 									{resending
@@ -402,6 +423,24 @@ export function LoginForm({className, ...props}) {
 							</div>
 						</form>
 					)}
+
+					<TurnstileWidget
+						ref={turnstileRef}
+						siteKey={turnstileSiteKey}
+						action="login"
+						theme="dark"
+						onToken={(token) => {
+							setTurnstileToken(token);
+							if (token) setError("");
+						}}
+						onExpire={() => setTurnstileToken("")}
+						onError={() => {
+							setTurnstileToken("");
+							setError(
+								"Security check failed to load. Please refresh and try again.",
+							);
+						}}
+					/>
 
 					<div className="text-center text-xs text-zinc-500 mt-4">
 						{step === "email"

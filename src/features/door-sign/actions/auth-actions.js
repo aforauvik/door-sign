@@ -1,11 +1,12 @@
 "use server";
 
-import {cookies} from "next/headers";
+import {cookies, headers} from "next/headers";
 import {
 	getSupabaseAuthClient,
 	getSupabaseServerClient,
 } from "@/lib/supabase/server";
 import {sendOtpEmail} from "@/lib/mail/mailer";
+import {verifyTurnstileToken} from "@/lib/security/turnstile";
 import {
 	ACCESS_TOKEN_COOKIE,
 	REFRESH_TOKEN_COOKIE,
@@ -17,6 +18,19 @@ import {fetchDoorSignState} from "./door-sign-actions";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OTP_REGEX = /^\d{6,8}$/;
 const OTP_COOLDOWN_MS = 60 * 1000;
+const TURNSTILE_LOGIN_ACTION = "login";
+
+async function getClientIp() {
+	const headerList = await headers();
+	const cfIp = headerList.get("cf-connecting-ip");
+	if (cfIp) return cfIp.trim();
+
+	const forwarded = headerList.get("x-forwarded-for");
+	if (forwarded) return forwarded.split(",")[0].trim();
+
+	const realIp = headerList.get("x-real-ip");
+	return realIp ? realIp.trim() : "";
+}
 
 function getCooldownStore() {
 	if (!globalThis.__knockLaterOtpCooldowns) {
@@ -47,8 +61,22 @@ function setSessionCookies(cookieStore, session) {
 	);
 }
 
-export async function sendOtpAction(rawEmail) {
+export async function sendOtpAction(rawEmail, turnstileToken) {
 	try {
+		const remoteIp = await getClientIp();
+		const turnstileCheck = await verifyTurnstileToken({
+			token: turnstileToken,
+			expectedAction: TURNSTILE_LOGIN_ACTION,
+			remoteIp,
+		});
+
+		if (!turnstileCheck.ok) {
+			return {
+				success: false,
+				error: "Please complete the security check and try again.",
+			};
+		}
+
 		const email = String(rawEmail || "")
 			.trim()
 			.toLowerCase();
