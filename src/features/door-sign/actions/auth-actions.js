@@ -195,7 +195,11 @@ export async function verifyOtpAction(rawEmail, rawToken) {
 		setSessionCookies(cookieStore, data.session);
 		getCooldownStore().delete(email);
 
-		return {success: true};
+		const needsOnboarding =
+			!data.user.user_metadata?.full_name &&
+			!data.user.user_metadata?.onboarding_completed;
+
+		return {success: true, needsOnboarding};
 	} catch (err) {
 		console.error("verifyOtpAction exception:", err);
 		return {
@@ -214,6 +218,67 @@ export async function signOutAction() {
 	} catch (err) {
 		console.error("SignOut exception:", err);
 		return {success: false, error: err.message};
+	}
+}
+
+export async function updateUserProfileNameAction(rawName, options = {}) {
+	try {
+		const user = await getSessionUser();
+		if (!user) {
+			return {success: false, error: "Not authenticated."};
+		}
+
+		const skip = Boolean(options?.skip);
+		const existingMetadata = user.user_metadata || {};
+		const nextMetadata = {
+			...existingMetadata,
+			onboarding_completed: true,
+		};
+
+		let trimmedName = existingMetadata.full_name || "";
+		if (!skip) {
+			trimmedName = String(rawName || "")
+				.replace(/[\u0000-\u001F\u007F]/g, "")
+				.trim();
+
+			if (!trimmedName) {
+				return {success: false, error: "Please enter your name."};
+			}
+
+			if (trimmedName.length > 60) {
+				return {
+					success: false,
+					error: "Name must be 60 characters or fewer.",
+				};
+			}
+
+			nextMetadata.full_name = trimmedName;
+		}
+
+		const supabaseAdmin = getSupabaseServerClient();
+		const {data, error} = await supabaseAdmin.auth.admin.updateUserById(
+			user.id,
+			{user_metadata: nextMetadata},
+		);
+
+		if (error) {
+			console.error("updateUserProfileNameAction error:", error);
+			return {
+				success: false,
+				error: "Could not save your name. Please try again.",
+			};
+		}
+
+		return {
+			success: true,
+			user_metadata: data?.user?.user_metadata || nextMetadata,
+		};
+	} catch (err) {
+		console.error("updateUserProfileNameAction exception:", err);
+		return {
+			success: false,
+			error: "An unexpected error occurred. Please try again.",
+		};
 	}
 }
 

@@ -73,6 +73,7 @@ export function DoorSignControl({
 	updateSettings,
 	onLaunch,
 	onSignOut,
+	onEditName,
 	user,
 }) {
 	const [selectedId, setSelectedId] = useState(state.statusId);
@@ -440,6 +441,30 @@ export function DoorSignControl({
 													</span>
 												</div>
 											</div>
+											{onEditName && (
+												<button
+													type="button"
+													onClick={() => {
+														setIsMoreOpen(false);
+														onEditName();
+													}}
+													className={`flex items-center justify-between w-full px-3 py-2 rounded-md cursor-pointer text-left transition-all ${
+														isLight
+															? "hover:bg-zinc-100 text-zinc-700 hover:text-zinc-900"
+															: "hover:bg-zinc-800/80 text-zinc-300 hover:text-zinc-100"
+													}`}
+												>
+													<div className="flex items-center gap-2.5">
+														<Icons.Pencil className="h-4 w-4 text-zinc-400 shrink-0" />
+														<span className="text-xs font-semibold">
+															{user.user_metadata?.full_name
+																? "Edit Name"
+																: "Add Your Name"}
+														</span>
+													</div>
+													<Icons.ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+												</button>
+											)}
 											<hr className={`${dividerClass} my-0.5`} />
 										</>
 									)}

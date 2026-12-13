@@ -6,17 +6,26 @@ import {useDoorSign} from "../hooks/use-door-sign";
 import {DoorSignDisplay} from "./door-sign-display";
 import {DoorSignControl} from "./door-sign-control";
 import {PinDialog} from "./pin-dialog";
-// import {Loader2} from "lucide-react";
+import {NameOnboardingView} from "./name-onboarding-view";
 import {IconLoader2} from "@tabler/icons-react";
-import {signOutAction} from "../actions/auth-actions";
+import {
+	signOutAction,
+	updateUserProfileNameAction,
+} from "../actions/auth-actions";
 
-export function DoorSignContainer({ userId, user }) {
+export function DoorSignContainer({userId, user}) {
 	const {state, currentPreset, loading, updateStatus, updateSettings, presets} =
 		useDoorSign(userId);
 
+	const [currentUser, setCurrentUser] = useState(user);
 	const [view, setView] = useState("control"); // 'control' | 'display'
 	const [viewInitialized, setViewInitialized] = useState(false);
 	const [isPinDialogOpen, setIsPinDialogOpen] = useState(false);
+	const [isEditingName, setIsEditingName] = useState(false);
+
+	useEffect(() => {
+		setCurrentUser(user);
+	}, [user]);
 
 	useEffect(() => {
 		if (typeof window !== "undefined") {
@@ -27,6 +36,42 @@ export function DoorSignContainer({ userId, user }) {
 			setViewInitialized(true);
 		}
 	}, []);
+
+	const needsNameOnboarding =
+		Boolean(currentUser) &&
+		!currentUser?.user_metadata?.full_name &&
+		!currentUser?.user_metadata?.onboarding_completed;
+
+	const handleSaveName = async (newName) => {
+		const res = await updateUserProfileNameAction(newName);
+		if (res?.success) {
+			setCurrentUser((prev) => ({
+				...prev,
+				user_metadata: res.user_metadata || {
+					...(prev?.user_metadata || {}),
+					full_name: newName,
+					onboarding_completed: true,
+				},
+			}));
+			setIsEditingName(false);
+		}
+		return res;
+	};
+
+	const handleSkipNameOnboarding = async () => {
+		const res = await updateUserProfileNameAction("", {skip: true});
+		if (res?.success) {
+			setCurrentUser((prev) => ({
+				...prev,
+				user_metadata: res.user_metadata || {
+					...(prev?.user_metadata || {}),
+					onboarding_completed: true,
+				},
+			}));
+			setIsEditingName(false);
+		}
+		return res;
+	};
 
 	const handleUnlockTrigger = () => {
 		if (state.pinEnabled && state.pin) {
@@ -61,6 +106,19 @@ export function DoorSignContainer({ userId, user }) {
 		);
 	}
 
+	if (isEditingName || (needsNameOnboarding && view === "control")) {
+		return (
+			<NameOnboardingView
+				isOnboarding={!isEditingName && needsNameOnboarding}
+				initialName={currentUser?.user_metadata?.full_name || ""}
+				theme={state.theme}
+				onSave={handleSaveName}
+				onSkip={handleSkipNameOnboarding}
+				onCancel={() => setIsEditingName(false)}
+			/>
+		);
+	}
+
 	return (
 		<div className="min-h-screen flex flex-col w-full">
 			{view === "display" ? (
@@ -76,7 +134,8 @@ export function DoorSignContainer({ userId, user }) {
 					presets={presets}
 					updateStatus={updateStatus}
 					updateSettings={updateSettings}
-					user={user}
+					user={currentUser}
+					onEditName={() => setIsEditingName(true)}
 					onLaunch={() => {
 						setView("display");
 						localStorage.setItem("door-sign-view", "display");

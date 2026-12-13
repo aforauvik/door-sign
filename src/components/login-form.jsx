@@ -18,16 +18,23 @@ import {TurnstileWidget} from "@/components/turnstile-widget";
 import {
 	sendOtpAction,
 	verifyOtpAction,
+	updateUserProfileNameAction,
 } from "@/features/door-sign/actions/auth-actions";
-import {IconArrowLeft, IconLoader2, IconMail} from "@tabler/icons-react";
+import {
+	IconArrowLeft,
+	IconLoader2,
+	IconMail,
+	IconUser,
+} from "@tabler/icons-react";
 
 const DEFAULT_OTP_LENGTH = 6;
 const DEFAULT_COOLDOWN_SECONDS = 60;
 
 export function LoginForm({className, turnstileSiteKey, ...props}) {
 	const router = useRouter();
-	const [step, setStep] = useState("email"); // "email" | "otp"
+	const [step, setStep] = useState("email"); // "email" | "otp" | "name"
 	const [email, setEmail] = useState("");
+	const [fullName, setFullName] = useState("");
 	const [otpLength, setOtpLength] = useState(DEFAULT_OTP_LENGTH);
 	const [otpDigits, setOtpDigits] = useState(() =>
 		Array(DEFAULT_OTP_LENGTH).fill(""),
@@ -35,6 +42,7 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 	const [turnstileToken, setTurnstileToken] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [resending, setResending] = useState(false);
+	const [skipping, setSkipping] = useState(false);
 	const [cooldown, setCooldown] = useState(0);
 	const [error, setError] = useState("");
 	const [notice, setNotice] = useState("");
@@ -117,8 +125,13 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 		try {
 			const res = await verifyOtpAction(email, code);
 			if (res.success) {
-				router.replace("/");
-				router.refresh();
+				if (res.needsOnboarding) {
+					setStep("name");
+					setLoading(false);
+				} else {
+					router.replace("/");
+					router.refresh();
+				}
 			} else {
 				verifyingRef.current = false;
 				setError(res.error || "Invalid or expired code.");
@@ -134,6 +147,53 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 	const handleVerifySubmit = async (e) => {
 		e.preventDefault();
 		await submitOtpCode(otpDigits.join(""));
+	};
+
+	const handleSaveName = async (e) => {
+		e.preventDefault();
+		const trimmedName = fullName.trim();
+		if (!trimmedName) {
+			setError("Please enter your name.");
+			return;
+		}
+
+		setLoading(true);
+		setError("");
+
+		try {
+			const res = await updateUserProfileNameAction(trimmedName);
+			if (res.success) {
+				router.replace("/");
+				router.refresh();
+			} else {
+				setError(res.error || "Could not save your name. Please try again.");
+				setLoading(false);
+			}
+		} catch {
+			setError("An unexpected error occurred. Please try again.");
+			setLoading(false);
+		}
+	};
+
+	const handleSkipName = async () => {
+		if (loading || skipping) return;
+
+		setSkipping(true);
+		setError("");
+
+		try {
+			const res = await updateUserProfileNameAction("", {skip: true});
+			if (res.success) {
+				router.replace("/");
+				router.refresh();
+			} else {
+				setError(res.error || "Something went wrong. Please try again.");
+				setSkipping(false);
+			}
+		} catch {
+			setError("An unexpected error occurred. Please try again.");
+			setSkipping(false);
+		}
 	};
 
 	const handleResendOtp = async () => {
@@ -268,16 +328,22 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 			<Card className="border-zinc-800 bg-zinc-950 text-zinc-100">
 				<CardHeader className="text-center">
 					<CardTitle className="text-xl font-bold text-zinc-200">
-						{step === "email" ? "Welcome Back" : "Check Your Email"}
+						{step === "email"
+							? "Welcome Back"
+							: step === "otp"
+								? "Check Your Email"
+								: "What Should We Call You?"}
 					</CardTitle>
 					<CardDescription className="text-zinc-400">
 						{step === "email" ? (
 							"Sign in to avoid awkward pauses and interruptions!"
-						) : (
+						) : step === "otp" ? (
 							<>
 								Enter the {otpLength}-digit code sent to{" "}
 								<span className="text-zinc-200 font-medium">{email}</span>
 							</>
+						) : (
+							"Add your name to personalize your dashboard greeting. You can skip this or change it anytime."
 						)}
 					</CardDescription>
 				</CardHeader>
@@ -301,7 +367,7 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 						</div>
 					)}
 
-					{step === "email" ? (
+					{step === "email" && (
 						<form onSubmit={handleSendOtp} className="flex flex-col gap-4">
 							<div className="flex flex-col gap-2">
 								<Label
@@ -345,7 +411,9 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 								)}
 							</Button>
 						</form>
-					) : (
+					)}
+
+					{step === "otp" && (
 						<form onSubmit={handleVerifySubmit} className="flex flex-col gap-4">
 							<div className="flex flex-col gap-2">
 								<Label
@@ -424,47 +492,106 @@ export function LoginForm({className, turnstileSiteKey, ...props}) {
 						</form>
 					)}
 
-					<TurnstileWidget
-						ref={turnstileRef}
-						siteKey={turnstileSiteKey}
-						action="login"
-						theme="dark"
-						onToken={(token) => {
-							setTurnstileToken(token);
-							if (token) setError("");
-						}}
-						onExpire={() => setTurnstileToken("")}
-						onError={() => {
-							setTurnstileToken("");
-							setError(
-								"Security check failed to load. Please refresh and try again.",
-							);
-						}}
-					/>
+					{step === "name" && (
+						<form onSubmit={handleSaveName} className="flex flex-col gap-4">
+							<div className="flex flex-col gap-2">
+								<Label
+									htmlFor="onboarding-name"
+									className="text-xs font-medium text-zinc-300"
+								>
+									Your name
+								</Label>
+								<Input
+									id="onboarding-name"
+									type="text"
+									placeholder="e.g. Alex"
+									autoComplete="name"
+									autoFocus
+									maxLength={60}
+									disabled={loading || skipping}
+									value={fullName}
+									onChange={(e) => {
+										setFullName(e.target.value);
+										if (error) setError("");
+									}}
+									className="h-10 bg-zinc-900/80 border-zinc-800 text-zinc-100 placeholder:text-zinc-500 focus-visible:border-zinc-600 focus-visible:ring-zinc-700/40"
+								/>
+							</div>
 
-					<div className="text-center text-xs text-zinc-500 mt-4">
-						{step === "email"
-							? "New here? No signup needed — we'll create your account automatically."
-							: "Didn't receive the email? Check your spam folder or resend."}
-					</div>
+							<Button
+								type="submit"
+								disabled={loading || skipping || !fullName.trim()}
+								className="w-full h-[40px] bg-white hover:bg-zinc-200 text-zinc-950 font-medium rounded-[8px] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm text-[14px]"
+							>
+								{loading ? (
+									<>
+										<IconLoader2 className="h-4 w-4 animate-spin" />
+										<span>Saving...</span>
+									</>
+								) : (
+									<>
+										<IconUser className="h-4 w-4" />
+										<span>Save &amp; Continue</span>
+									</>
+								)}
+							</Button>
 
-					<div className="text-center text-[11px] text-zinc-500 mt-3 leading-normal px-2">
-						By signing in, you agree to our{" "}
-						<Link
-							href="/terms"
-							className="underline hover:text-zinc-300 transition-colors"
-						>
-							Terms of Service
-						</Link>{" "}
-						and{" "}
-						<Link
-							href="/privacy"
-							className="underline hover:text-zinc-300 transition-colors"
-						>
-							Privacy Policy
-						</Link>
-						.
-					</div>
+							<button
+								type="button"
+								onClick={handleSkipName}
+								disabled={loading || skipping}
+								className="w-full text-center text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer py-1 disabled:opacity-50"
+							>
+								{skipping ? "Skipping..." : "Skip for now"}
+							</button>
+						</form>
+					)}
+
+					{step !== "name" && (
+						<>
+							<TurnstileWidget
+								ref={turnstileRef}
+								siteKey={turnstileSiteKey}
+								action="login"
+								theme="dark"
+								onToken={(token) => {
+									setTurnstileToken(token);
+									if (token) setError("");
+								}}
+								onExpire={() => setTurnstileToken("")}
+								onError={() => {
+									setTurnstileToken("");
+									setError(
+										"Security check failed to load. Please refresh and try again.",
+									);
+								}}
+							/>
+
+							<div className="text-center text-xs text-zinc-500 mt-4">
+								{step === "email"
+									? "New here? No signup needed — we'll create your account automatically."
+									: "Didn't receive the email? Check your spam folder or resend."}
+							</div>
+
+							<div className="text-center text-[11px] text-zinc-500 mt-3 leading-normal px-2">
+								By signing in, you agree to our{" "}
+								<Link
+									href="/terms"
+									className="underline hover:text-zinc-300 transition-colors"
+								>
+									Terms of Service
+								</Link>{" "}
+								and{" "}
+								<Link
+									href="/privacy"
+									className="underline hover:text-zinc-300 transition-colors"
+								>
+									Privacy Policy
+								</Link>
+								.
+							</div>
+						</>
+					)}
 				</CardContent>
 			</Card>
 		</div>
